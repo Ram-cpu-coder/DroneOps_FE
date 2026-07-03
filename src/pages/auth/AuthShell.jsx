@@ -1,6 +1,8 @@
+import { lazy, Suspense } from "react";
 import { Moon, Monitor, Sun } from "lucide-react";
-import DroneOpsVantaScene from "../../components/visuals/DroneOpsVantaScene";
 import DroneLogo from "../../components/common/DroneLogo";
+
+const DroneOpsVantaScene = lazy(() => import("../../components/visuals/DroneOpsVantaScene"));
 
 const themeOptions = [
   { id: "default", label: "Default", icon: Monitor },
@@ -11,7 +13,9 @@ const themeOptions = [
 const AuthShell = ({ children, themeMode, onThemeModeChange }) => {
   return (
     <main className="auth-shell">
-      <DroneOpsVantaScene />
+      <Suspense fallback={<div className="vanta-scene" aria-hidden="true" />}>
+        <DroneOpsVantaScene />
+      </Suspense>
       <section className="auth-visual" aria-hidden="true">
         <div className="drone-orbit">
           <div className="drone-model">

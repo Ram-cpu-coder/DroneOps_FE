@@ -13,6 +13,8 @@ const MissionProfileDialog = ({ mission, canManage = false, user, onUpdated, onC
   const [isActionLoading, setIsActionLoading] = useState(false);
   const isSystemAdministrator = user?.role === "SYSTEM_ADMINISTRATOR";
   const workflowStatus = mission.rawStatus ?? mission.status;
+  const routeProgress = mission.plannedRoute?.progress;
+  const waypoints = toWaypointRows(mission.plannedRoute?.waypoints ?? mission.plannedRoute?.coordinates);
   useEffect(() => {
     const handleKeyDown = (event) => {
       if (event.key === "Escape") onClose?.();
@@ -99,17 +101,36 @@ const MissionProfileDialog = ({ mission, canManage = false, user, onUpdated, onC
             <div className="profile-location-header">
               <div>
                 <h3>Mission Progress</h3>
-                <p>Current completion and route planning notes.</p>
+                <p>{routeProgress?.source === "TELEMETRY" ? "Calculated from live telemetry and GPS waypoints." : "Current completion and route planning notes."}</p>
               </div>
               <strong>{Number(mission.progress ?? 0)}%</strong>
             </div>
             <div className="mission-progress-panel">
               <ProgressBar value={Number(mission.progress ?? 0)} />
             </div>
+            {routeProgress?.source === "TELEMETRY" && (
+              <div className="mission-route-summary">
+                <ProfileRow label="Waypoints reached" value={`${routeProgress.reachedWaypoints ?? 0} of ${routeProgress.totalWaypoints ?? waypoints.length}`} />
+                <ProfileRow label="Route distance" value={formatDistance(routeProgress.totalDistanceMeters)} />
+                <ProfileRow label="Distance from route" value={formatDistance(routeProgress.distanceToRouteMeters)} />
+                <ProfileRow label="Last telemetry" value={formatDateTime(routeProgress.lastTelemetryAt)} />
+              </div>
+            )}
             <div className="mission-notes-panel">
               <strong>Route Notes</strong>
               <p>{mission.routeNotes ?? mission.plannedRoute?.notes ?? "No route notes captured for this mission yet."}</p>
             </div>
+            {waypoints.length > 0 && (
+              <div className="mission-waypoint-list">
+                <strong>GPS Waypoints</strong>
+                {waypoints.map((waypoint, index) => (
+                  <div key={`${waypoint.label}-${index}`}>
+                    <span>{waypoint.label}</span>
+                    <small>{formatWaypoint(waypoint)}</small>
+                  </div>
+                ))}
+              </div>
+            )}
           </section>
 
           <section className="profile-section">
@@ -221,6 +242,40 @@ const ProfileRow = ({ label, value }) => (
 const formatDateTime = (value) => {
   if (!value) return "Not scheduled";
   return new Date(value).toLocaleString();
+};
+
+const formatDistance = (value) => {
+  const meters = Number(value);
+  if (!Number.isFinite(meters)) return "Not available";
+  if (meters >= 1000) return `${(meters / 1000).toFixed(2)} km`;
+  return `${Math.round(meters)} m`;
+};
+
+const formatWaypoint = (waypoint) => {
+  const latitude = Number(waypoint.latitude);
+  const longitude = Number(waypoint.longitude);
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return "Invalid coordinates";
+  return `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`;
+};
+
+const toWaypointRows = (waypoints) => {
+  if (!Array.isArray(waypoints)) return [];
+
+  return waypoints.map((waypoint, index) => {
+    if (Array.isArray(waypoint)) {
+      return {
+        label: `Waypoint ${index + 1}`,
+        longitude: waypoint[0],
+        latitude: waypoint[1]
+      };
+    }
+
+    return {
+      label: waypoint.label ?? waypoint.name ?? `Waypoint ${index + 1}`,
+      latitude: waypoint.latitude ?? waypoint.lat,
+      longitude: waypoint.longitude ?? waypoint.lng ?? waypoint.lon
+    };
+  });
 };
 
 const getStatusLabel = (status) => {

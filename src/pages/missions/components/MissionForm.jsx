@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import ActionButton from "../../../components/common/ActionButton";
 import { useApiResource } from "../../../hooks/useApiResource";
 import { droneOpsApi } from "../../../services/droneOpsApi";
+import RoutePointMapPicker from "./RoutePointMapPicker";
 
 const missionTypes = ["Mapping", "Inspection", "Security", "Delivery", "Training", "Emergency Response"];
 const missionStatuses = ["PLANNED", "APPROVED", "ACTIVE", "COMPLETED", "ABORTED", "CANCELLED"];
@@ -20,7 +21,9 @@ const initialForm = {
   startTime: "",
   endTime: "",
   status: "PLANNED",
-  waypointNotes: ""
+  waypointNotes: "",
+  routeTrackingEnabled: false,
+  waypoints: []
 };
 
 const MissionForm = ({ mission = null, mode = "create", canEditStatus = false, onCreated, onUpdated, onCancel }) => {
@@ -77,9 +80,40 @@ const MissionForm = ({ mission = null, mode = "create", canEditStatus = false, o
     setForm((current) => ({ ...current, [field]: value }));
   };
 
+  const toggleRouteTracking = (enabled) => {
+    setForm((current) => ({
+      ...current,
+      routeTrackingEnabled: enabled,
+      waypoints: enabled && current.waypoints.length === 0
+        ? [
+            { label: "Start point", latitude: "", longitude: "", altitude: "" },
+            { label: "End point", latitude: "", longitude: "", altitude: "" }
+          ]
+        : current.waypoints
+    }));
+  };
+
   const buildDateTime = (date, time) => {
     if (!date || !time) return undefined;
     return new Date(`${date}T${time}`).toISOString();
+  };
+
+  const buildPlannedRoute = () => {
+    const waypoints = form.routeTrackingEnabled ? form.waypoints
+      .map((waypoint) => ({
+        label: waypoint.label?.trim() || undefined,
+        latitude: Number(waypoint.latitude),
+        longitude: Number(waypoint.longitude),
+        altitude: waypoint.altitude === "" ? undefined : Number(waypoint.altitude)
+      }))
+      .filter((waypoint) => Number.isFinite(waypoint.latitude) && Number.isFinite(waypoint.longitude)) : [];
+
+    const route = {
+      ...(form.waypointNotes ? { notes: form.waypointNotes } : {}),
+      ...(waypoints.length ? { waypoints, arrivalRadiusMeters: 50 } : {})
+    };
+
+    return Object.keys(route).length ? route : undefined;
   };
 
   const handleSubmit = async (event) => {
@@ -88,6 +122,12 @@ const MissionForm = ({ mission = null, mode = "create", canEditStatus = false, o
     setError("");
 
     try {
+      const plannedRoute = buildPlannedRoute();
+      if (form.routeTrackingEnabled && (plannedRoute?.waypoints?.length ?? 0) < 2) {
+        setError("Add at least a start point and an end point to calculate progress from GPS.");
+        return;
+      }
+
       const payload = {
         missionCode: form.missionCode,
         name: form.name,
@@ -98,7 +138,7 @@ const MissionForm = ({ mission = null, mode = "create", canEditStatus = false, o
         operatingArea: form.operatingArea || undefined,
         plannedStartAt: buildDateTime(form.plannedDate, form.startTime),
         plannedEndAt: buildDateTime(form.plannedDate, form.endTime),
-        plannedRoute: form.waypointNotes ? { notes: form.waypointNotes } : undefined,
+        plannedRoute,
         ...(canEditStatus && mode === "edit" ? { status: form.status } : {})
       };
 
@@ -186,6 +226,29 @@ const MissionForm = ({ mission = null, mode = "create", canEditStatus = false, o
                 placeholder="Add route notes, key waypoints, or site instructions."
               />
             </FormSection>
+
+            <FormSection icon={MapPinned} title="Drone Path" className="wide-form-section">
+              <div className="route-tracking-panel">
+                <label className="switch-row">
+                  <input
+                    type="checkbox"
+                    checked={form.routeTrackingEnabled}
+                    onChange={(event) => toggleRouteTracking(event.target.checked)}
+                  />
+                  <span>
+                    <strong>Track mission progress from the drone path</strong>
+                    <small>Optional. Select the start, end, and any stops on the map. DroneOps stores the coordinates internally.</small>
+                  </span>
+                </label>
+
+                {form.routeTrackingEnabled && (
+                  <RoutePointMapPicker
+                    value={form.waypoints}
+                    onChange={(waypoints) => updateField("waypoints", waypoints)}
+                  />
+                )}
+              </div>
+            </FormSection>
           </div>
         </div>
 
@@ -213,8 +276,8 @@ const MissionForm = ({ mission = null, mode = "create", canEditStatus = false, o
   return createPortal(dialog, document.body);
 };
 
-const FormSection = ({ icon: Icon, title, children }) => (
-  <section className="form-section">
+const FormSection = ({ icon: Icon, title, children, className = "" }) => (
+  <section className={`form-section ${className}`}>
     <div className="form-section-title">
       <Icon size={18} />
       <h3>{title}</h3>
@@ -226,7 +289,14 @@ const FormSection = ({ icon: Icon, title, children }) => (
 const Field = ({ label, type = "text", placeholder = "", value, onChange, required = false }) => (
   <label className="field">
     <span>{label}</span>
-    <input type={type} value={value ?? ""} onChange={(event) => onChange?.(event.target.value)} placeholder={placeholder} required={required} />
+    <input
+      type={type}
+      step={type === "number" ? "any" : undefined}
+      value={value ?? ""}
+      onChange={(event) => onChange?.(event.target.value)}
+      placeholder={placeholder}
+      required={required}
+    />
   </label>
 );
 
@@ -363,8 +433,32 @@ const toFormState = (mission) => {
     startTime: plannedStart ? plannedStart.toTimeString().slice(0, 5) : "",
     endTime: plannedEnd ? plannedEnd.toTimeString().slice(0, 5) : "",
     status: mission.rawStatus ?? mission.status ?? "PLANNED",
-    waypointNotes: mission.plannedRoute?.notes ?? mission.routeNotes ?? ""
+    waypointNotes: mission.plannedRoute?.notes ?? mission.routeNotes ?? "",
+    routeTrackingEnabled: toWaypointRows(mission.plannedRoute?.waypoints ?? mission.plannedRoute?.coordinates ?? mission.routeWaypoints).length >= 2,
+    waypoints: toWaypointRows(mission.plannedRoute?.waypoints ?? mission.plannedRoute?.coordinates ?? mission.routeWaypoints)
   };
+};
+
+const toWaypointRows = (waypoints) => {
+  if (!Array.isArray(waypoints)) return [];
+
+  return waypoints.map((waypoint, index) => {
+    if (Array.isArray(waypoint)) {
+      return {
+        label: `Waypoint ${index + 1}`,
+        longitude: waypoint[0] ?? "",
+        latitude: waypoint[1] ?? "",
+        altitude: waypoint[2] ?? ""
+      };
+    }
+
+    return {
+      label: waypoint.label ?? waypoint.name ?? `Waypoint ${index + 1}`,
+      latitude: waypoint.latitude ?? waypoint.lat ?? "",
+      longitude: waypoint.longitude ?? waypoint.lng ?? waypoint.lon ?? "",
+      altitude: waypoint.altitude ?? waypoint.alt ?? ""
+    };
+  });
 };
 
 export default MissionForm;

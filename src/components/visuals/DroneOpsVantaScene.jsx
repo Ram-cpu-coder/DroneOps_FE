@@ -6,8 +6,15 @@ const DroneOpsVantaScene = () => {
 
   useEffect(() => {
     if (!sceneRef.current || vantaRef.current) return;
+    const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const isSmallScreen = window.matchMedia("(max-width: 900px)").matches;
+    const hasEnoughHardware = window.navigator.hardwareConcurrency ? window.navigator.hardwareConcurrency >= 4 : true;
+
+    if (prefersReducedMotion || isSmallScreen || !hasEnoughHardware) return;
 
     let cancelled = false;
+    let idleHandle;
+    let timeoutHandle;
 
     const loadVanta = async () => {
       const THREE = await import("three");
@@ -35,10 +42,16 @@ const DroneOpsVantaScene = () => {
       });
     };
 
-    loadVanta();
+    if ("requestIdleCallback" in window) {
+      idleHandle = window.requestIdleCallback(loadVanta, { timeout: 2200 });
+    } else {
+      timeoutHandle = window.setTimeout(loadVanta, 900);
+    }
 
     return () => {
       cancelled = true;
+      if (idleHandle) window.cancelIdleCallback?.(idleHandle);
+      if (timeoutHandle) window.clearTimeout(timeoutHandle);
       try {
         vantaRef.current?.destroy();
       } catch {
