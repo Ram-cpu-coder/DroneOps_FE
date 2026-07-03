@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { ArrowRight, BarChart3, Eye, EyeOff, Lock, MapPin, RadioTower, ShieldCheck, User } from "lucide-react";
 import ActionButton from "../../components/common/ActionButton";
 
@@ -31,26 +31,37 @@ const Login = ({ error, isLoading, onLogin, onGoogleLogin, onAuthViewChange }) =
   const [form, setForm] = useState({ email: "", password: "" });
   const [showPassword, setShowPassword] = useState(false);
   const [googleError, setGoogleError] = useState("");
+  const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const googleButtonRef = useRef(null);
 
-  useEffect(() => {
-    if (!GOOGLE_CLIENT_ID || !googleButtonRef.current) return;
+  const handleSubmit = (event) => {
+    event.preventDefault();
+    onLogin(form);
+  };
 
-    let isMounted = true;
+  const handleGoogleSetupCheck = async () => {
+    setGoogleError("");
 
-    loadGoogleIdentity()
-      .then((google) => {
-        if (!isMounted || !googleButtonRef.current) return;
+    if (!GOOGLE_CLIENT_ID) {
+      setGoogleError("Add VITE_GOOGLE_CLIENT_ID to enable Google sign-in.");
+      return;
+    }
 
-        google.accounts.id.initialize({
-          client_id: GOOGLE_CLIENT_ID,
-          use_fedcm_for_button: false,
-          use_fedcm_for_prompt: false,
-          callback: ({ credential }) => {
-            if (credential) onGoogleLogin(credential);
-          }
-        });
+    setIsGoogleLoading(true);
 
+    try {
+      const google = await loadGoogleIdentity();
+
+      google.accounts.id.initialize({
+        client_id: GOOGLE_CLIENT_ID,
+        use_fedcm_for_button: false,
+        use_fedcm_for_prompt: false,
+        callback: ({ credential }) => {
+          if (credential) onGoogleLogin(credential);
+        }
+      });
+
+      if (googleButtonRef.current) {
         googleButtonRef.current.innerHTML = "";
         google.accounts.id.renderButton(googleButtonRef.current, {
           theme: "filled_black",
@@ -59,28 +70,15 @@ const Login = ({ error, isLoading, onLogin, onGoogleLogin, onAuthViewChange }) =
           shape: "pill",
           text: "signin_with",
           logo_alignment: "center",
-          width: Math.min(380, googleButtonRef.current.offsetWidth || 380)
+          width: Math.min(420, googleButtonRef.current.offsetWidth || 420)
         });
-      })
-      .catch((googleScriptError) => {
-        if (isMounted) setGoogleError(googleScriptError.message);
-      });
+      }
 
-    return () => {
-      isMounted = false;
-    };
-  }, [onGoogleLogin]);
-
-  const handleSubmit = (event) => {
-    event.preventDefault();
-    onLogin(form);
-  };
-
-  const handleGoogleSetupCheck = () => {
-    setGoogleError("");
-
-    if (!GOOGLE_CLIENT_ID) {
-      setGoogleError("Add VITE_GOOGLE_CLIENT_ID to enable Google sign-in.");
+      google.accounts.id.prompt();
+    } catch (googleScriptError) {
+      setGoogleError(googleScriptError.message);
+    } finally {
+      setIsGoogleLoading(false);
     }
   };
 
@@ -130,16 +128,14 @@ const Login = ({ error, isLoading, onLogin, onGoogleLogin, onAuthViewChange }) =
         {isLoading ? "Logging in" : "Log In"}
       </ActionButton>
       <div className="auth-divider"><span>or</span></div>
-      {GOOGLE_CLIENT_ID ? (
-        <div className={`google-button-shell${isLoading ? " is-loading" : ""}`}>
-          <div ref={googleButtonRef} />
+      <div className={`google-button-shell${isLoading ? " is-loading" : ""}`}>
+        <div ref={googleButtonRef}>
+          <button className="google-button" type="button" onClick={handleGoogleSetupCheck} disabled={isLoading || isGoogleLoading}>
+            <span className="google-mark">G</span>
+            {isGoogleLoading ? "Preparing Google sign-in" : "Sign in with Google"}
+          </button>
         </div>
-      ) : (
-        <button className="google-button" type="button" onClick={handleGoogleSetupCheck} disabled={isLoading}>
-          <span className="google-mark">G</span>
-          Sign in with Google
-        </button>
-      )}
+      </div>
       <div className="auth-switch">
         <span>No account yet?</span>
         <button type="button" className="text-button" onClick={() => onAuthViewChange("signup")}>

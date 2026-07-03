@@ -1,7 +1,6 @@
-import { Suspense, useCallback, useEffect, useMemo, useRef } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { useLocation, useNavigate } from "react-router-dom";
-import AppLayout from "./components/layouts/AppLayout";
 import LoadingLogo from "./components/common/LoadingLogo";
 import { canAccessRoute, firstAccessibleRoute } from "./features/auth/accessControl";
 import {
@@ -16,13 +15,15 @@ import {
   verificationCompleted
 } from "./features/auth/authSlice";
 import { routeActionCleared, routeChanged, searchChanged, themeModeChanged, uiReset } from "./features/ui/uiSlice";
-import AuthShell from "./pages/auth/AuthShell";
-import GoogleProfileSetup from "./pages/auth/GoogleProfileSetup";
-import Login from "./pages/auth/Login";
-import PasswordReset from "./pages/auth/PasswordReset";
-import Signup from "./pages/auth/Signup";
-import VerifyEmail from "./pages/auth/VerifyEmail";
 import { appRoutes } from "./routes/appRoutes";
+
+const AppLayout = lazy(() => import("./components/layouts/AppLayout"));
+const AuthShell = lazy(() => import("./pages/auth/AuthShell"));
+const GoogleProfileSetup = lazy(() => import("./pages/auth/GoogleProfileSetup"));
+const Login = lazy(() => import("./pages/auth/Login"));
+const PasswordReset = lazy(() => import("./pages/auth/PasswordReset"));
+const Signup = lazy(() => import("./pages/auth/Signup"));
+const VerifyEmail = lazy(() => import("./pages/auth/VerifyEmail"));
 
 const authPathToView = {
   "/login": "login",
@@ -181,84 +182,96 @@ const App = () => {
 
   if (!session?.user) {
     return (
-      <AuthShell
-        themeMode={themeMode}
-        onThemeModeChange={(mode) => dispatch(themeModeChanged(mode))}
-      >
-        {authView === "login" && (
-          <Login
-            error={error}
-            isLoading={isLoading}
-            onLogin={handleLogin}
-            onGoogleLogin={handleGoogleLogin}
-            onAuthViewChange={handleAuthViewChange}
-          />
-        )}
-        {authView === "signup" && (
-          <Signup
-            onSignup={handleSignup}
-            error={error}
-            isLoading={isLoading}
-            onAuthViewChange={handleAuthViewChange}
-          />
-        )}
-        {authView === "google_onboarding" && (
-          <GoogleProfileSetup
-            pendingGoogleProfile={pendingGoogleProfile}
-            error={error}
-            isLoading={isLoading}
-            onComplete={(payload) => dispatch(googleProfileCompleted(payload))}
-            onAuthViewChange={handleAuthViewChange}
-          />
-        )}
-        {authView === "verify" && (
-          <VerifyEmail
-            pendingUser={pendingVerification?.user}
-            emailSent={pendingVerification?.emailSent}
-            emailError={pendingVerification?.emailError}
-            canUseLocalVerification={Boolean(pendingVerification?.devVerificationToken)}
-            onVerify={handleVerify}
-            onAuthViewChange={handleAuthViewChange}
-          />
-        )}
-        {authView === "reset" && (
-          <PasswordReset
-            result={passwordReset}
-            error={error}
-            isLoading={isLoading}
-            onReset={(email) => dispatch(passwordResetRequested(email))}
-            onAuthViewChange={handleAuthViewChange}
-          />
-        )}
-      </AuthShell>
+      <Suspense fallback={<AuthFallback />}>
+        <AuthShell
+          themeMode={themeMode}
+          onThemeModeChange={(mode) => dispatch(themeModeChanged(mode))}
+        >
+          {authView === "login" && (
+            <Login
+              error={error}
+              isLoading={isLoading}
+              onLogin={handleLogin}
+              onGoogleLogin={handleGoogleLogin}
+              onAuthViewChange={handleAuthViewChange}
+            />
+          )}
+          {authView === "signup" && (
+            <Signup
+              onSignup={handleSignup}
+              error={error}
+              isLoading={isLoading}
+              onAuthViewChange={handleAuthViewChange}
+            />
+          )}
+          {authView === "google_onboarding" && (
+            <GoogleProfileSetup
+              pendingGoogleProfile={pendingGoogleProfile}
+              error={error}
+              isLoading={isLoading}
+              onComplete={(payload) => dispatch(googleProfileCompleted(payload))}
+              onAuthViewChange={handleAuthViewChange}
+            />
+          )}
+          {authView === "verify" && (
+            <VerifyEmail
+              pendingUser={pendingVerification?.user}
+              emailSent={pendingVerification?.emailSent}
+              emailError={pendingVerification?.emailError}
+              canUseLocalVerification={Boolean(pendingVerification?.devVerificationToken)}
+              onVerify={handleVerify}
+              onAuthViewChange={handleAuthViewChange}
+            />
+          )}
+          {authView === "reset" && (
+            <PasswordReset
+              result={passwordReset}
+              error={error}
+              isLoading={isLoading}
+              onReset={(email) => dispatch(passwordResetRequested(email))}
+              onAuthViewChange={handleAuthViewChange}
+            />
+          )}
+        </AuthShell>
+      </Suspense>
     );
   }
 
   return (
-    <AppLayout
-      activeRoute={resolvedActiveRoute}
-      routes={accessibleRoutes}
-      user={session.user}
-      searchValue={globalSearch}
-      themeMode={themeMode}
-      onNavigate={handleNavigate}
-      onSearchChange={(value) => dispatch(searchChanged(value))}
-      onThemeModeChange={(mode) => dispatch(themeModeChanged(mode))}
-      onLogout={handleLogout}
-    >
-      {ActivePage && (
-        <Suspense fallback={<div className="page-loading-panel"><LoadingLogo label="Loading workspace" /></div>}>
-          <ActivePage
-            searchValue={globalSearch}
-            onNavigate={handleNavigate}
-            pendingRouteAction={pendingRouteAction}
-            onRouteActionHandled={() => dispatch(routeActionCleared())}
-            user={session.user}
-          />
-        </Suspense>
-      )}
-    </AppLayout>
+    <Suspense fallback={<div className="page-loading-panel"><LoadingLogo label="Loading workspace" /></div>}>
+      <AppLayout
+        activeRoute={resolvedActiveRoute}
+        routes={accessibleRoutes}
+        user={session.user}
+        searchValue={globalSearch}
+        themeMode={themeMode}
+        onNavigate={handleNavigate}
+        onSearchChange={(value) => dispatch(searchChanged(value))}
+        onThemeModeChange={(mode) => dispatch(themeModeChanged(mode))}
+        onLogout={handleLogout}
+      >
+        {ActivePage && (
+          <Suspense fallback={<div className="page-loading-panel"><LoadingLogo label="Loading workspace" /></div>}>
+            <ActivePage
+              searchValue={globalSearch}
+              onNavigate={handleNavigate}
+              pendingRouteAction={pendingRouteAction}
+              onRouteActionHandled={() => dispatch(routeActionCleared())}
+              user={session.user}
+            />
+          </Suspense>
+        )}
+      </AppLayout>
+    </Suspense>
   );
 };
+
+const AuthFallback = () => (
+  <main className="auth-shell">
+    <section className="auth-panel">
+      <LoadingLogo label="Loading DroneOps" size="md" />
+    </section>
+  </main>
+);
 
 export default App;
